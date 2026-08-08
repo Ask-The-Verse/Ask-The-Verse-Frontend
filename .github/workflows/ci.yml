@@ -1,0 +1,49 @@
+name: Frontend CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    name: repository / hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check changed-file whitespace
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base="${BASE_SHA:-$BEFORE_SHA}"
+          if [[ -z "$base" || "$base" == "0000000000000000000000000000000000000000" ]]; then
+            base="$(git hash-object -t tree /dev/null)"
+          fi
+
+          git diff --check "$base" "$HEAD_SHA"
+      - name: Reject generated or local files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          forbidden='(^|/)(\.DS_Store|\.env|\.env\.local|node_modules|\.next|out|coverage)(/|$)'
+          if git ls-files | grep -Eq "$forbidden"; then
+            echo "Generated or local-only files are tracked:"
+            git ls-files | grep -E "$forbidden"
+            exit 1
+          fi
